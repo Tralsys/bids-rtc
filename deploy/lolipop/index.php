@@ -53,7 +53,14 @@ if (!is_array($state) || count($state) !== 4) {
 }
 [$production, $previous, $candidate] = $state;
 $validId = static fn(string $id): bool => preg_match('/\A[0-9]+-[0-9]+\z/', $id) === 1;
-$release = $staging ? ($candidate !== '-' ? $candidate : $previous) : $production;
+$release = $production;
+if ($staging) {
+	if ($candidate !== '-') {
+		$release = $candidate;
+	} elseif ($previous !== '-') {
+		$release = $previous;
+	}
+}
 if (!$validId($release)) {
 	$stop(503);
 }
