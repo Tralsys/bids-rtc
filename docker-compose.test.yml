@@ -86,6 +86,7 @@ services:
       context: ./dev/firebase
       dockerfile: Dockerfile
     hostname: test-firebase
+    command: ["npx", "firebase", "emulators:start", "--project", "demo-project", "--import=./data"]
     environment:
       FIREBASE_AUTH_EMULATOR_HOST: test-firebase:9099
     volumes:

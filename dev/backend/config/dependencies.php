@@ -22,7 +22,7 @@ return [
 		$handler = new Monolog\Handler\RotatingFileHandler(
 			filename: $c->get('logger.path'),
 			level: $c->get('logger.level'),
-			filenameFormat: '{filename}.{date}.log',
+			filenameFormat: '{filename}.{date}',
 		);
 
 		$formatter = new Monolog\Formatter\LineFormatter(
@@ -64,12 +64,9 @@ return [
 			))
 			->withProjectId($c->get('firebase.project_id'));
 
-		// Use service account if file exists, otherwise use emulator mode
-		$saFile = $c->get('firebase.sa_file');
-		if ($saFile && file_exists($saFile)) {
-			$factory = $factory->withServiceAccount($saFile);
-		} elseif (getenv('FIREBASE_AUTH_EMULATOR_HOST')) {
-			// For Firebase emulator, create a minimal fake service account
+		$emulator = getenv('FIREBASE_AUTH_EMULATOR_HOST');
+		if ($emulator && $c->get('mode') !== 'prod') {
+			// The SDK requires a credential configuration even for the emulator.
 			$fakeServiceAccount = [
 				'type' => 'service_account',
 				'project_id' => $c->get('firebase.project_id') ?: 'demo-project',
@@ -81,7 +78,22 @@ return [
 				'token_uri' => 'https://oauth2.googleapis.com/token',
 				'auth_provider_x509_cert_url' => 'https://www.googleapis.com/oauth2/v1/certs',
 			];
-			$factory = $factory->withServiceAccount($fakeServiceAccount);
+			$options = \Kreait\Firebase\Http\HttpClientOptions::default()
+				->withGuzzleConfigOption('allow_redirects', false)
+				->withGuzzleMiddleware(static fn(callable $handler) =>
+					static function (\Psr\Http\Message\RequestInterface $request, array $options) use ($handler, $emulator) {
+						if ($request->getUri()->getScheme() !== 'http' || $request->getUri()->getAuthority() !== $emulator) {
+							throw new \RuntimeException('Unexpected Firebase emulator destination');
+						}
+						$options['auth'] = null;
+						return $handler($request->withHeader('Authorization', 'Bearer owner'), $options);
+					});
+			return $factory->withServiceAccount($fakeServiceAccount)->withHttpClientOptions($options);
+		}
+
+		$saFile = $c->get('firebase.sa_file');
+		if ($saFile && file_exists($saFile)) {
+			$factory = $factory->withServiceAccount($saFile);
 		}
 
 		return $factory;

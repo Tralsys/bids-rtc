@@ -219,15 +219,13 @@ class AdminController
 			return true;
 		}
 
-		// 日付付きログファイルのパターンマッチ
-		// 例: app.log.2025-10-19
+		// 現行と旧形式の日付付きログを許可する。
+		// 例: app.2025-10-19.log、app.2025-10-19.log.log、app.log.2025-10-19
+		$date = '\d{4}-\d{2}-\d{2}';
 		foreach (self::ALLOWED_LOG_FILES as $allowedFile) {
-			if (str_starts_with($filename, $allowedFile . '.')) {
-				// 日付形式のチェック (YYYY-MM-DD)
-				$suffix = substr($filename, strlen($allowedFile) + 1);
-				if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $suffix)) {
-					return true;
-				}
+			$stem = preg_quote(pathinfo($allowedFile, PATHINFO_FILENAME), '/');
+			if (preg_match("/\A{$stem}\.(?:{$date}\.log(?:\.log)?|log\.{$date})\z/", $filename)) {
+				return true;
 			}
 		}
 

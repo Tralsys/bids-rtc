@@ -3,10 +3,13 @@
 declare(strict_types=1);
 
 use BidsRtc\Backend\Controller;
+use BidsRtc\Backend\Utils;
 use Psr\Container\ContainerInterface;
 use Slim\App;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
+use Psr\Http\Server\RequestHandlerInterface;
+use Slim\Psr7\Response as SlimResponse;
 
 /**
  * ルート定義
@@ -130,6 +133,11 @@ $app->delete('/exchange/{sdpId}', function (Request $request, Response $response
 
 // 管理者API — Firebase 認証必須
 $app->group('/admin', function ($group) use ($container) {
+	$overview = new Controller\AdminOverviewController($container);
+	$group->get('/status', [$overview, 'getStatus']);
+	$group->get('/statistics', [$overview, 'getStatistics']);
+	$group->get('/administrators', [$overview, 'getAdministrators']);
+
 	// ログファイル一覧取得
 	$group->get('/logs', function (Request $request, Response $response) use ($container) {
 		$controller = new Controller\AdminController(
@@ -151,4 +159,11 @@ $app->group('/admin', function ($group) use ($container) {
 		);
 		return $controller->getLogContent($request, $response, ['filename' => $filename]);
 	});
+})->add(function (Request $request, RequestHandlerInterface $handler): Response {
+	if (!Utils::getIsAdminRole($request)) {
+		return Utils::withError(new SlimResponse(), 403, 'Forbidden: Admin role required')
+			->withHeader('Cache-Control', 'no-store');
+	}
+
+	return $handler->handle($request)->withHeader('Cache-Control', 'no-store');
 })->add($container->get(\BidsRtc\Backend\Middleware\AuthMiddleware::class));
