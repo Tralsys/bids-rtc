@@ -15,8 +15,9 @@ trap 'rm -f -- "$key"' EXIT
 unset LOLIPOP_SSH_KEY
 options=(-i "$key" -o IdentitiesOnly=yes -o BatchMode=yes -o "UserKnownHostsFile=$known_hosts" -o StrictHostKeyChecking=yes -o ConnectTimeout=15)
 target="$LOLIPOP_USER@ssh.lolipop.jp"
+remote_entry='/bin/bash "$HOME/bids-rtc/bin/server-entry.sh"'
 remote() {
-  ssh -p 2222 "${options[@]}" "$target" bids-deploy "$1" "$release" "$operation"
+  ssh -p 2222 "${options[@]}" "$target" "$remote_entry" bids-deploy "$1" "$release" "$operation"
 }
 smoke() {
   local origin=$1 headers page asset private_path status
@@ -46,7 +47,7 @@ case "$ACTION" in
     [[ $LOLIPOP_STG_URL =~ ^https://[A-Za-z0-9.-]+$ && $LOLIPOP_STG_URL != "$LOLIPOP_URL" ]]
     [[ $LOLIPOP_STG_KEY =~ ^[A-Za-z0-9_-]{32,}$ ]]
     remote prepare
-    ssh -p 2222 "${options[@]}" "$target" bids-deploy receive "$release" "$operation" < "$RUNNER_TEMP/release.tar.gz"
+    remote receive < "$RUNNER_TEMP/release.tar.gz"
     remote stage
     smoke "$LOLIPOP_STG_URL" -H "X-Bids-Staging-Key: $LOLIPOP_STG_KEY"
     remote verify

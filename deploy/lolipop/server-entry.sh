@@ -2,8 +2,10 @@
 set -euo pipefail
 umask 077
 
-# OpenSSH invokes this script through the dedicated key's forced command.
-IFS=' ' read -r protocol action release operation extra <<< "${SSH_ORIGINAL_COMMAND:-}"
+# Accept direct invocation and the same invocation wrapped by OpenSSH ForceCommand.
+entry='/bin/bash "$HOME/bids-rtc/bin/server-entry.sh" '
+original=${SSH_ORIGINAL_COMMAND:-$*}
+IFS=' ' read -r protocol action release operation extra <<< "${original#"$entry"}"
 [[ $protocol == bids-deploy && -z $extra ]]
 [[ $release =~ ^[0-9]+-[0-9]+$ && $operation =~ ^[0-9]+-[0-9]+$ ]]
 cd "$HOME/bids-rtc"
