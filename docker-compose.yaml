@@ -41,6 +41,7 @@ services:
       - DPOP_PUBLIC_BASE_URL
       - SDP_ENCRYPTION_KEY
       - FIREBASE_AUTH_EMULATOR_HOST=firebase:9099
+      - FIREBASE_PROJECT_ID=bids-rtc
     volumes:
       - type: bind
         read_only: true

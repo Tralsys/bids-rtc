@@ -500,6 +500,46 @@ test.describe('API E2E', () => {
     expect(Array.isArray(body.logs)).toBe(true);
   });
 
+  test('admin overview reports status, statistics and Firebase administrators', async () => {
+    const req = await getApiRequest();
+    const headers = { Authorization: 'Bearer ' + firebaseIdToken };
+    const [status, statistics, administrators] = await Promise.all([
+      req.get('/admin/status', { headers }),
+      req.get('/admin/statistics', { headers }),
+      req.get('/admin/administrators', { headers }),
+    ]);
+    for (const response of [status, statistics, administrators]) {
+      expect(response.status(), response.url()).toBe(200);
+      expect(response.headers()['cache-control']).toBe('no-store');
+    }
+    expect(await status.json()).toMatchObject({
+      apiVersion: expect.any(String),
+      databaseAvailable: true,
+    });
+    const stats = await statistics.json();
+    expect(stats.registrations.applications).toBeGreaterThanOrEqual(1);
+    expect(stats.registrations.clients).toBeGreaterThanOrEqual(1);
+    expect(stats.signaling).toMatchObject({ windowMinutes: 60, offers: expect.any(Number) });
+    expect(stats.signaling.answered).toBeGreaterThanOrEqual(1);
+    expect(stats.signaling.pending).toBeLessThanOrEqual(stats.signaling.offers);
+    expect((await administrators.json()).administrators).toEqual(expect.arrayContaining([
+      { uid: expect.any(String), email: EMAIL, displayName: null, disabled: false },
+    ]));
+  });
+
+  test('admin overview rejects a signed-in user without the admin role', async () => {
+    const firebaseReq = await playwrightRequest.newContext({ baseURL: FIREBASE_EMULATOR });
+    const signUp = await firebaseReq.post('/identitytoolkit.googleapis.com/v1/accounts:signUp?key=apikey', {
+      data: { email: 'regular-' + EMAIL, password: PASSWORD, returnSecureToken: true },
+    });
+    expect(signUp.status()).toBe(200);
+    const { idToken } = await signUp.json();
+    const req = await getApiRequest();
+    for (const path of ['/admin/status', '/admin/statistics', '/admin/administrators']) {
+      expect((await req.get(path, { headers: { Authorization: 'Bearer ' + idToken } })).status()).toBe(403);
+    }
+  });
+
   test('DELETE /clients/{clientId} deletes client', async () => {
     const req = await getApiRequest();
     const response = await req.delete(`/clients/${clientId}`, {

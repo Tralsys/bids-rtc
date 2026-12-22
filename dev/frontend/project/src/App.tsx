@@ -26,6 +26,9 @@ function App() {
 	);
 	const userId = useUserId();
 	const isAdmin = useIsAdmin();
+	const visiblePage = !isAdmin && currentPage?.startsWith(ADMIN_PAGE_PREFIX + "/")
+		? null
+		: currentPage;
 	const onClickBack = useCallback(() => {
 		setCurrentPage(null);
 	}, []);
@@ -44,12 +47,13 @@ function App() {
 			<Divider />
 			<Box>
 				{userId &&
-					(currentPage == null ? (
+				(visiblePage == null ? (
 						<Stack
 							direction="row"
 							spacing={2}
 							alignItems="center"
-							sx={{ my: 2 }}
+						useFlexGap
+						sx={{ my: 2, flexWrap: "wrap" }}
 						>
 							{Object.keys(PAGE_TYPE)
 								.filter((key) => {
@@ -64,7 +68,7 @@ function App() {
 										variant="outlined"
 										onClick={() => setCurrentPage(key as PageType)}
 									>
-										{key}
+									{key === "/admin/status" ? "管理概要" : key}
 									</Button>
 								))}
 						</Stack>
@@ -84,7 +88,7 @@ function App() {
 								</Box>
 							}
 						>
-							<Page type={currentPage} onClickBack={onClickBack} />
+							<Page key={userId} type={visiblePage} onClickBack={onClickBack} />
 						</Suspense>
 					))}
 			</Box>
@@ -108,11 +112,13 @@ const Page: FC<PageProps> = ({ type, onClickBack }) => {
 const PAGE_MAP = {
 	"/clients": lazy(() => import("./components/ClientManagement")),
 	"/webrtc": lazy(() => import("./components/ShowCurrentData")),
+	"/admin/status": lazy(() => import("./components/AdminOverview")),
 	"/admin/logs": lazy(() => import("./components/LogViewer")),
 } as const satisfies Record<string, ComponentType<{ onClickBack: () => void }>>;
 type PageType = keyof typeof PAGE_MAP;
 const PAGE_TYPE = {
 	"/clients": "/clients",
 	"/webrtc": "/webrtc",
+	"/admin/status": "/admin/status",
 	"/admin/logs": "/admin/logs",
 } as const satisfies Record<string, PageType>;

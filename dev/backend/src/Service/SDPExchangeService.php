@@ -26,7 +26,7 @@ class SDPExchangeService
 {
   private const int MAX_EXEC_TIME_SEC = 15;
   private const int SLEEP_US = 1_000_000;
-  private const int OFFER_CHECK_WITHIN_MINUTE = 60;
+  public const int OFFER_CHECK_WITHIN_MINUTE = 60;
 
   private string $rawUserId = '';
   private string $hashedUserId = '';
