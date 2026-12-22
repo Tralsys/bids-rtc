@@ -61,7 +61,7 @@ class AuthMiddleware implements MiddlewareInterface
 
 				$uid = $claims['user_id'];
 			} else {
-				// Verify the ID token for production
+				// Verify the ID token outside the Firebase Emulator.
 				$verifiedIdToken = $this->firebaseAuth->verifyIdToken($idToken, checkIfRevoked: true);
 				$claims = $verifiedIdToken->claims()->all();
 				$uid = $verifiedIdToken->claims()->get('sub');
@@ -94,7 +94,7 @@ class AuthMiddleware implements MiddlewareInterface
 
 		// Extract role from custom claims
 		// Firebase stores custom claims at the root level of the token
-		$role = defined('BIDS_RTC_STAGING_USERS') ? null : ($claims['role'] ?? null);
+		$role = $claims['role'] ?? null;
 
 		if ($role !== null) {
 			$request = $request->withAttribute(Constants::ATTR_NAME_USER_ROLE, $role);
