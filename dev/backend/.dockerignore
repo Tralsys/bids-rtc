@@ -1,0 +1,7 @@
+vendor
+logs
+.phpunit.result.cache
+.phplint.cache
+config/*/*.pem
+config/*/*.json
+config/*/config.php

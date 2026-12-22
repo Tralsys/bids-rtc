@@ -3,10 +3,10 @@ services:
     image: nginx:1.26.3-alpine-slim
     hostname: proxy
     ports:
-      - "80:80"
+      - "127.0.0.1:80:80"
     networks:
       - proxy-front
-      - proxy-signaling
+      - proxy-backend
     volumes:
       - type: bind
         read_only: true
@@ -17,7 +17,7 @@ services:
         target: /var/log/nginx
     depends_on:
       - front
-      - signaling
+      - backend
   front:
     build:
       context: ./dev/frontend
@@ -25,24 +25,38 @@ services:
     hostname: front
     networks:
       - proxy-front
-  signaling:
+  backend:
     build:
-      context: ./dev/signaling-api
+      context: ./dev/backend
       dockerfile: Dockerfile
-    hostname: signaling
+    hostname: backend
     networks:
-      - signaling-db
-      - proxy-signaling
+      - backend-db
+      - backend-firebase
+      - proxy-backend
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
+    environment:
+      - APP_ENV=dev
+      - DPOP_PUBLIC_BASE_URL
+      - SDP_ENCRYPTION_KEY
+      - FIREBASE_AUTH_EMULATOR_HOST=firebase:9099
     volumes:
       - type: bind
         read_only: true
-        source: ./dev/signaling-api/src
+        source: ./dev/backend/public
+        target: /var/www/html/public
+      - type: bind
+        read_only: true
+        source: ./dev/backend/config
+        target: /var/www/html/config
+      - type: bind
+        read_only: true
+        source: ./dev/backend/src
         target: /var/www/html/src
       - type: bind
-        source: ./dev/signaling-api/logs
-        target: /var/log/apache2
+        source: ./dev/backend/logs
+        target: /var/www/html/logs
     depends_on:
       - mysql
   firebase:
@@ -50,9 +64,11 @@ services:
       context: ./dev/firebase
       dockerfile: Dockerfile
     hostname: firebase
+    networks:
+      - backend-firebase
     ports:
-      - "9099:9099"
-      - "4000:4000"
+      - "127.0.0.1:9099:9099"
+      - "127.0.0.1:4000:4000"
     volumes:
       - type: bind
         source: ./dev/firebase/init
@@ -61,7 +77,7 @@ services:
     image: mysql:8.0-oracle
     hostname: mysql
     networks:
-      - signaling-db
+      - backend-db
       - phpmyadmin-db
     volumes:
       - type: bind
@@ -89,13 +105,14 @@ services:
     environment:
       - PMA_HOST=mysql
     ports:
-      - "8081:80"
+      - "127.0.0.1:8081:80"
     depends_on:
       - mysql
 volumes:
   db:
 networks:
   proxy-front:
-  proxy-signaling:
-  signaling-db:
+  proxy-backend:
+  backend-db:
+  backend-firebase:
   phpmyadmin-db:
