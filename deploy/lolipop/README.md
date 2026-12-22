@@ -4,7 +4,8 @@
 
 ## 初回設定
 
-1. 2つのドメインでHTTPSとPHP 8.3以降を有効にします。SSHを有効にしてデプロイ専用鍵の公開鍵を登録し、`ssh.lolipop.jp:2222` の確認済みホスト鍵を用意します。[ロリポップのサーバー仕様](https://lolipop.jp/service/server-spec/)
+1. 2つのドメインでHTTPSとPHP 8.3以降を有効にします。SSHを有効にしてデプロイ専用鍵を用意し、`ssh.lolipop.jp:2222` の確認済みホスト鍵を用意します。[ロリポップのサーバー仕様](https://lolipop.jp/service/server-spec/)
+   `~/bids-rtc/bin/` に `server-entry.sh` と `activate.sh` を置きます。デプロイ鍵の公開鍵は `~/.ssh/authorized_keys` に `restrict,command="/bin/bash <SSHホームの絶対パス>/bids-rtc/bin/server-entry.sh"` を付けて登録してください。
 2. `~/web/bids-rtc/index.php` にゲートウェイを、同じフォルダに `.htaccess` を配置します。`.htaccess` は公開フォルダ内へのリクエストを内部で `index.php` に渡します。入口の変更はアプリの昇格とは別に扱います。既存サイトの公開フォルダは使用しないでください。
 3. 公開フォルダ外の `~/bids-rtc/shared` に設定を置きます。[gateway.example.php](gateway.example.php) を `gateway.php` に、[config.example.php](config.example.php) を `config.php` と `staging.php` にコピーし、それぞれ実環境に合わせます。共有設定ディレクトリは700、秘密情報を含むファイルは600にします。
 4. `gateway.php` に本番・ステージングのホスト名、テスターの固定IPと専用Firebase UID、ランダムなステージング鍵を設定します。ブラウザーは登録IPからアクセスします。Actionsはステージング鍵を送ります。ステージング用の署名鍵は本番と分け、ステージングのFirebaseユーザーには本番管理者権限を付与しないでください。ゲートウェイ経由のステージングでは管理者クレームをAPIへ渡しません。
