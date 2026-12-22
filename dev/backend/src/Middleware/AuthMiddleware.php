@@ -84,7 +84,8 @@ class AuthMiddleware implements MiddlewareInterface
 			return $this->unauthorizedResponse('Invalid user identity');
 		}
 
-		if (defined('BIDS_RTC_STAGING_USERS') && !in_array($uid, BIDS_RTC_STAGING_USERS, true)) {
+		$stagingUsers = defined('BIDS_RTC_STAGING_USERS') ? BIDS_RTC_STAGING_USERS : null;
+		if ($stagingUsers !== null && !in_array($uid, $stagingUsers, true)) {
 			return $this->unauthorizedResponse('Staging account required');
 		}
 

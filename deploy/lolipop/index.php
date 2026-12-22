@@ -39,7 +39,8 @@ if (!$staging && $host !== ($gateway['production_host'] ?? null)) {
 if ($staging) {
 	$key = $gateway['staging_key'] ?? '';
 	$provided = $_SERVER['HTTP_X_BIDS_STAGING_KEY'] ?? '';
-	if (!in_array($_SERVER['REMOTE_ADDR'] ?? '', $gateway['staging_ips'] ?? [], true)
+	if (($gateway['staging_public'] ?? false) !== true
+		&& !in_array($_SERVER['REMOTE_ADDR'] ?? '', $gateway['staging_ips'] ?? [], true)
 		&& (strlen($key) < 32 || !hash_equals($key, $provided))) {
 		$stop(403);
 	}
@@ -72,7 +73,9 @@ if ($path === '/api' || str_starts_with($path, '/api/')) {
 	}
 	define('BIDS_RTC_CONFIG_FILE', $config);
 	if ($staging) {
-		define('BIDS_RTC_STAGING_USERS', $gateway['staging_users'] ?? []);
+		define('BIDS_RTC_STAGING_USERS', ($gateway['staging_allow_production_users'] ?? false) === true
+			? null
+			: ($gateway['staging_users'] ?? []));
 	}
 	define('BIDS_RTC_BASE_PATH', '/api');
 	define('BIDS_RTC_PUBLIC_ORIGIN', 'https://' . $host);
