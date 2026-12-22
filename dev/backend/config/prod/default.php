@@ -24,9 +24,9 @@ return [
   'logger.options' => [],
 
   // データベース設定
-  'pdo.dsn' => 'mysql:host=mysql;dbname=signaling;charset=utf8mb4',
-  'pdo.username' => 'signaling',
-  'pdo.password' => 'signaling',
+  'pdo.dsn' => getenv('DB_DSN') ?: 'mysql:host=mysql;dbname=signaling;charset=utf8mb4',
+  'pdo.username' => getenv('DB_USERNAME') ?: 'signaling',
+  'pdo.password' => getenv('DB_PASSWORD') ?: '',
   'pdo.options' => [
     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
@@ -46,10 +46,9 @@ return [
 
   // CORS設定
   'cors.settings' => [
-    \Neomerx\Cors\Contracts\Constants\CorsResponseHeaders::ALLOW_ORIGIN => '*',
+    \Neomerx\Cors\Contracts\Constants\CorsResponseHeaders::ALLOW_ORIGIN => array_values(array_filter(array_map('trim', explode(',', getenv('CORS_ALLOWED_ORIGINS') ?: '')))),
     \Neomerx\Cors\Contracts\Constants\CorsResponseHeaders::ALLOW_METHODS => ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    \Neomerx\Cors\Contracts\Constants\CorsResponseHeaders::ALLOW_HEADERS => ['Content-Type', 'Authorization'],
-    \Neomerx\Cors\Contracts\Constants\CorsResponseHeaders::ALLOW_CREDENTIALS => 'true',
+    \Neomerx\Cors\Contracts\Constants\CorsResponseHeaders::ALLOW_HEADERS => ['Content-Type', 'Authorization', 'DPoP', 'X-Client-Id'],
     \Neomerx\Cors\Contracts\Constants\CorsResponseHeaders::MAX_AGE => 3600,
   ],
 

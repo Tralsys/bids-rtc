@@ -27,12 +27,14 @@ i18n
 	.use(initReactI18next)
 	.init({
 		fallbackLng: I18N_LANGUAGES.Japanese,
-		debug: true,
+		debug: import.meta.env.DEV,
+		supportedLngs: I18N_LANGUAGES_ARRAY,
+		load: "languageOnly",
 		interpolation: {
 			escapeValue: false,
 		},
 		backend: {
-			loadPath: `${window.location.origin}/i18n/{{lng}}.json`,
+			loadPath: `${import.meta.env.BASE_URL}i18n/{{lng}}.json`,
 		},
 	})
 	.then(() => {

@@ -1,11 +1,5 @@
 import { auth } from "../firebase/firebase";
-import { IS_LOCAL_DEBUG, IS_DOCKER_DEBUG } from "../constants";
-
-const BASE_PATH = IS_LOCAL_DEBUG
-	? "http://localhost:8080/api"
-	: IS_DOCKER_DEBUG
-	? `${window.location.origin}/api`
-	: "/api";
+import { API_BASE_PATH } from "../constants";
 
 export interface LogFile {
 	name: string;
@@ -34,7 +28,7 @@ class AdminApiClient {
 
 	async getLogsList(): Promise<LogsListResponse> {
 		const headers = await this.getHeaders();
-		const response = await fetch(`${BASE_PATH}/admin/logs`, {
+		const response = await fetch(`${API_BASE_PATH}/admin/logs`, {
 			method: "GET",
 			headers,
 		});
@@ -52,7 +46,8 @@ class AdminApiClient {
 	): Promise<LogContentResponse> {
 		const headers = await this.getHeaders();
 		const url = new URL(
-			`${BASE_PATH}/admin/logs/${encodeURIComponent(filename)}`
+			`${API_BASE_PATH}/admin/logs/${encodeURIComponent(filename)}`,
+			window.location.origin,
 		);
 		url.searchParams.set("lines", lines.toString());
 

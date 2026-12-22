@@ -1,0 +1,103 @@
+name: Build and deploy to Lolipop
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Build, stage a candidate, promote it, or roll back
+        type: choice
+        options: [build, stage, promote, rollback]
+        default: build
+      release_id:
+        description: Exact release ID to promote or roll back to
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: inputs.action == 'build' || (inputs.action == 'stage' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Build frontend
+        working-directory: dev/frontend/project
+        env:
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGE_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGE_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+          VITE_MEASUREMENT_ID: ${{ vars.VITE_MEASUREMENT_ID }}
+        run: |
+          : "${VITE_FIREBASE_API_KEY:?Missing Firebase API key}"
+          : "${VITE_FIREBASE_AUTH_DOMAIN:?Missing Firebase Auth domain}"
+          : "${VITE_FIREBASE_PROJECT_ID:?Missing Firebase project ID}"
+          : "${VITE_FIREBASE_APP_ID:?Missing Firebase app ID}"
+          npx --yes yarn@1.22.22 install --frozen-lockfile
+          npx --yes yarn@1.22.22 build --base "/static/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/"
+      - name: Test and install backend
+        working-directory: dev/backend
+        run: |
+          composer install --no-interaction --prefer-dist
+          composer audit --locked
+          vendor/bin/phpunit --testsuite unit --do-not-cache-result
+          composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+          composer check-platform-reqs --no-dev
+      - name: Test API with an isolated MySQL and Firebase emulator
+        if: inputs.action == 'stage'
+        run: |
+          compose=(docker compose -f docker-compose.test.yml --profile e2e)
+          trap '"${compose[@]}" down' EXIT
+          "${compose[@]}" up --build --exit-code-from e2e-runner e2e-runner
+      - name: Package release
+        run: bash deploy/lolipop/package.sh "$RUNNER_TEMP/release.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: lolipop-release
+          path: ${{ runner.temp }}/release.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    if: |
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      ((inputs.action == 'stage' && needs.build.result == 'success') ||
+        inputs.action == 'promote' || inputs.action == 'rollback')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: lolipop-production
+    concurrency:
+      group: lolipop-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        if: inputs.action == 'stage'
+        with:
+          name: lolipop-release
+          path: ${{ runner.temp }}
+      - name: Manage release over SSH
+        env:
+          ACTION: ${{ inputs.action }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          LOLIPOP_USER: ${{ vars.LOLIPOP_SSH_USER }}
+          LOLIPOP_URL: ${{ vars.LOLIPOP_URL }}
+          LOLIPOP_STG_URL: ${{ vars.LOLIPOP_STG_URL }}
+          LOLIPOP_KNOWN_HOSTS: ${{ secrets.LOLIPOP_KNOWN_HOSTS }}
+          LOLIPOP_SSH_KEY: ${{ secrets.LOLIPOP_SSH_KEY }}
+          LOLIPOP_STG_KEY: ${{ secrets.LOLIPOP_STG_KEY }}
+        run: bash deploy/lolipop/release.sh

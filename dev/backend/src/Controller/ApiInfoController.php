@@ -28,6 +28,12 @@ use Psr\Http\Message\ServerRequestInterface;
   scheme: 'bearer',
   bearerFormat: 'JWT'
 )]
+#[OA\SecurityScheme(
+  securityScheme: 'dpopAuth',
+  type: 'http',
+  scheme: 'DPoP',
+  description: 'Send Authorization: DPoP <access-token> and a fresh DPoP proof header.'
+)]
 class ApiInfoController
 {
   public function __construct(

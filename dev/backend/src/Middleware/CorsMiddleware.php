@@ -8,50 +8,35 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
+use Slim\Psr7\Response;
 
-class CorsMiddleware implements MiddlewareInterface
+final class CorsMiddleware implements MiddlewareInterface
 {
-	private array $settings;
-
-	public function __construct(array $settings)
+	public function __construct(private readonly array $settings)
 	{
-		$this->settings = $settings;
 	}
 
 	public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
 	{
+		$preflight = $request->getMethod() === 'OPTIONS';
+		$response = $preflight ? new Response(204) : $handler->handle($request);
+		$response = $response->withAddedHeader('Vary', 'Origin');
 		$origin = $request->getHeaderLine('Origin');
-		$allowedOrigins = $this->settings['Access-Control-Allow-Origin'] ?? '*';
-
-		// Allow all if '*' or match
-		$allowOrigin = '*';
-		if (is_array($allowedOrigins)) {
-			if (in_array($origin, $allowedOrigins, true)) {
-				$allowOrigin = $origin;
-			} elseif (in_array('*', $allowedOrigins, true)) {
-				$allowOrigin = '*';
-			}
-		} elseif ($allowedOrigins === '*' || $allowedOrigins === $origin) {
-			$allowOrigin = $allowedOrigins;
+		$origins = (array) ($this->settings['Access-Control-Allow-Origin'] ?? []);
+		if ($origin === '' || (!in_array($origin, $origins, true) && !in_array('*', $origins, true))) {
+			return $response;
 		}
 
-		// Intercept OPTIONS before handler so CORS headers are always returned
-		if (strtoupper($request->getMethod()) === 'OPTIONS') {
-			$response = new \Slim\Psr7\Response(204);
-			return $response
-				->withHeader('Access-Control-Allow-Origin', $allowOrigin)
-				->withHeader('Access-Control-Allow-Methods', implode(', ', $this->settings['Access-Control-Allow-Methods'] ?? ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS']))
-				->withHeader('Access-Control-Allow-Headers', implode(', ', $this->settings['Access-Control-Allow-Headers'] ?? ['Content-Type', 'Authorization']))
-				->withHeader('Access-Control-Allow-Credentials', (string) ($this->settings['Access-Control-Allow-Credentials'] ?? 'true'))
-				->withHeader('Access-Control-Max-Age', (string) ($this->settings['Access-Control-Max-Age'] ?? '3600'));
+		$response = $response
+			->withHeader('Access-Control-Allow-Origin', in_array('*', $origins, true) ? '*' : $origin)
+			->withHeader('Access-Control-Expose-Headers', 'WWW-Authenticate');
+		if (!$preflight) {
+			return $response;
 		}
 
-		$response = $handler->handle($request);
 		return $response
-			->withHeader('Access-Control-Allow-Origin', $allowOrigin)
-			->withHeader('Access-Control-Allow-Methods', implode(', ', $this->settings['Access-Control-Allow-Methods'] ?? ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS']))
-			->withHeader('Access-Control-Allow-Headers', implode(', ', $this->settings['Access-Control-Allow-Headers'] ?? ['Content-Type', 'Authorization']))
-			->withHeader('Access-Control-Allow-Credentials', (string) ($this->settings['Access-Control-Allow-Credentials'] ?? 'true'))
-			->withHeader('Access-Control-Max-Age', (string) ($this->settings['Access-Control-Max-Age'] ?? '3600'));
+			->withHeader('Access-Control-Allow-Methods', implode(', ', $this->settings['Access-Control-Allow-Methods']))
+			->withHeader('Access-Control-Allow-Headers', implode(', ', $this->settings['Access-Control-Allow-Headers']))
+			->withHeader('Access-Control-Max-Age', (string) $this->settings['Access-Control-Max-Age']);
 	}
 }

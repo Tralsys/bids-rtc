@@ -1,3 +1,4 @@
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { test, expect, request as playwrightRequest } from '@playwright/test';
 
 // Global test state — populated sequentially by each test
@@ -150,6 +151,82 @@ test.describe('API E2E', () => {
     expect(body.client_info).toHaveProperty('client_id');
     clientId = body.client_info.client_id as string;
     refreshToken = body.client_token as string;
+  });
+
+  test('DPoP binds registration, refresh, rotation and signaling to the same key', async () => {
+    const req = await getApiRequest();
+    const key = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const otherKey = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const digest = (value: string) => createHash('sha256').update(value).digest('base64url');
+    const proof = (
+      htm: string, path: string, ath?: string, pair = key, iat = Math.floor(Date.now() / 1000),
+    ) => {
+      const header = { typ: 'dpop+jwt', alg: 'RS256', jwk: pair.publicKey.export({ format: 'jwk' }) };
+      const payload = { jti: randomUUID(), htm, htu: process.env.DPOP_PUBLIC_BASE_URL + path, iat, ath };
+      const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const input = encode(header) + '.' + encode(payload);
+      return input + '.' + sign('sha256', Buffer.from(input), pair.privateKey).toString('base64url');
+    };
+
+    const registration = await req.post('/clients', {
+      headers: { Authorization: `Bearer ${firebaseIdToken}`, DPoP: proof('POST', '/clients') },
+      data: { name: 'DPoP Test Client', app_id: appId },
+    });
+    expect(registration.status(), await registration.text()).toBe(201);
+    const registered = await registration.json();
+    const refresh = registered.client_token;
+    const id = registered.client_info.client_id;
+
+    const exchange = (dpop?: string) => req.put('/client_token', {
+      headers: { 'Content-Type': 'application/jose', ...(dpop ? { DPoP: dpop } : {}) },
+      data: refresh,
+    });
+    expect((await exchange()).status()).toBe(401);
+    expect((await exchange(proof('PUT', '/client_token', undefined, otherKey))).status()).toBe(401);
+    expect((await exchange(proof('PUT', '/client_token', undefined, key, Math.floor(Date.now() / 1000) - 120))).status()).toBe(401);
+    const refreshProof = proof('PUT', '/client_token');
+    const attempts = await Promise.all([exchange(refreshProof), exchange(refreshProof)]);
+    expect(attempts.map(response => response.status()).sort()).toEqual([200, 401]);
+    const accepted = attempts.find(response => response.ok());
+    if (!accepted) throw new Error('Expected one successful refresh');
+    const access = await accepted.text();
+
+    const postOffer = (scheme: string, dpop?: string, token = access) => req.post('/offer', {
+      headers: {
+        Authorization: `${scheme} ${token}`,
+        'X-Client-Id': id,
+        ...(dpop ? { DPoP: dpop } : {}),
+      },
+      data: { role: 'provider', offer: Buffer.from('v=0').toString('base64'), established_clients: [] },
+    });
+    expect((await postOffer('Bearer')).status()).toBe(401);
+    expect((await postOffer('DPoP')).status()).toBe(401);
+    expect((await postOffer('DPoP', proof('GET', '/offer', digest(access)))).status()).toBe(401);
+    expect((await postOffer('DPoP', proof('POST', '/answer', digest(access)))).status()).toBe(401);
+    expect((await postOffer('DPoP', proof('POST', '/offer', digest(refresh)))).status()).toBe(401);
+    expect((await postOffer('DPoP', proof('POST', '/offer', digest(access), otherKey))).status()).toBe(401);
+    const offerProof = proof('POST', '/offer', digest(access));
+    expect((await postOffer('DPoP', offerProof)).status()).toBe(201);
+    expect((await postOffer('DPoP', offerProof)).status()).toBe(401);
+
+    const rotation = await req.post('/client_token/rotate', {
+      headers: { 'Content-Type': 'application/jose', DPoP: proof('POST', '/client_token/rotate') },
+      data: refresh,
+    });
+    expect(rotation.status()).toBe(200);
+    const replacement = await rotation.json();
+    expect(replacement.refresh_token).not.toBe(refresh);
+    expect((await exchange(proof('PUT', '/client_token'))).status()).toBe(401);
+    expect((await postOffer('Bearer', undefined, replacement.access_token)).status()).toBe(401);
+    expect((await req.put('/client_token', {
+      headers: { 'Content-Type': 'application/jose', DPoP: proof('PUT', '/client_token') },
+      data: replacement.refresh_token,
+    })).status()).toBe(200);
+
+    expect((await req.delete(`/clients/${id}`, {
+      headers: { Authorization: `Bearer ${firebaseIdToken}` },
+    })).status()).toBe(204);
+    expect((await postOffer('DPoP', proof('POST', '/offer', digest(access)))).status()).toBe(401);
   });
 
   test('GET /clients returns list', async () => {

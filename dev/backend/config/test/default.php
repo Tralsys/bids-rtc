@@ -50,8 +50,7 @@ return [
             '*',
         ],
         \Neomerx\Cors\Contracts\Constants\CorsResponseHeaders::ALLOW_METHODS => ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-        \Neomerx\Cors\Contracts\Constants\CorsResponseHeaders::ALLOW_HEADERS => ['Content-Type', 'Authorization'],
-        \Neomerx\Cors\Contracts\Constants\CorsResponseHeaders::ALLOW_CREDENTIALS => 'true',
+        \Neomerx\Cors\Contracts\Constants\CorsResponseHeaders::ALLOW_HEADERS => ['Content-Type', 'Authorization', 'DPoP', 'X-Client-Id'],
         \Neomerx\Cors\Contracts\Constants\CorsResponseHeaders::MAX_AGE => 3600,
     ],
 

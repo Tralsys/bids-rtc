@@ -1,80 +1,20 @@
 # bids-rtc
 
-BIDS WebRTC Backend
+BIDSのWebRTCシグナリングサーバーと管理画面です。PHP/SlimのAPIは `dev/backend/`、Reactの管理画面は `dev/frontend/` にあります。
 
-## プロジェクト構成
+## ローカル開発
 
-このプロジェクトは、WebRTC シグナリングサーバーとフロントエンドアプリケーションで構成されています。
+初回は `dev/db/.env` と `dev/frontend/project/.env` を環境に合わせて用意します。開発用JWT署名鍵は `dev/backend/config/dev/` に置きます。
 
-### ディレクトリ構造
-
-- `dev/signaling-api/` - バックエンド API
-  - PHP ベースの Signaling API + 管理者用 API
-  - `/admin/logs` - 管理者用ログ取得エンドポイント
-- `dev/frontend/` - フロントエンドアプリケーション
-- `spec/` - OpenAPI 仕様
-
-## 起動方法
-
-```bash
-docker-compose up -d
+```sh
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out dev/backend/config/dev/jwt-private.pem
+openssl pkey -in dev/backend/config/dev/jwt-private.pem -pubout -out dev/backend/config/dev/jwt-public.pem
+export SDP_ENCRYPTION_KEY="$(openssl rand -base64 32)"
+docker compose up -d --build
 ```
 
-サービスへのアクセス:
+再起動でも同じ `SDP_ENCRYPTION_KEY` を使えるよう安全に保管してください。管理画面は `http://localhost`、APIは `http://localhost/api/`、Firebase Emulator UIは `http://localhost:4000` です。開発用Composeはローカルループバックで待ち受けます。
 
-- フロントエンド: http://localhost
-- バックエンド API: http://localhost:8080/signaling
-- phpMyAdmin: http://localhost:8081
-- Firebase Emulator: http://localhost:4000
+APIの認証、更新時のDB手順、テストの詳細は [バックエンドREADME](dev/backend/README.md) を参照してください。
 
-## 管理者機能
-
-### ログ閲覧
-
-管理者権限を持つユーザーは、フロントエンドから以下の機能にアクセスできます：
-
-1. **ログビューア** (`/admin/logs`)
-   - サーバーログファイルの一覧表示
-   - ログ内容の閲覧（最新 N 行を取得可能）
-   - 対応ログファイル：
-     - `app.log`, `slim-app.log` - アプリケーションログ
-     - `access.log`, `error.log` - Apache ログ
-     - `php-error.log` - PHP エラーログ
-     - 日付付きログファイル（例: `app.2025-02-16.log`）
-
-### 権限管理
-
-- バックエンド: `MyAuthMiddleware::getIsAdminRole()` でロール確認
-- フロントエンド: `useIsAdmin()` フックで管理者判定
-- 管理者ロールは Firebase Auth の Custom Claims で `role: "admin"` を設定
-
-## API 開発フロー
-
-### PHP コードから OpenAPI 仕様を生成
-
-```bash
-cd dev/signaling-api
-php generate-openapi-spec.php
-```
-
-生成された JSON 仕様は `spec/signaling-api/openapi.generated.json` に保存されます。
-
-## 開発
-
-### バックエンド
-
-- 言語: PHP 8.x
-- フレームワーク: Slim Framework
-- 認証: Firebase Auth + JWT
-
-### フロントエンド
-
-- 言語: TypeScript
-- フレームワーク: React + Vite
-- UI: Material-UI
-- 状態管理: カスタムフック
-
-## 注意事項
-
-- 管理者ロールの設定は Firebase Admin SDK で行います。
-- ログファイルへのアクセスは管理者のみに制限されています（フロント・バック両方で制御）。
+ロリポップ！ ハイスピードプランへの本番公開は [デプロイ手順](deploy/lolipop/README.md) を参照してください。

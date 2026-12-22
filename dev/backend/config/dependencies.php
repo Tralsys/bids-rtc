@@ -9,6 +9,9 @@ use Psr\Container\ContainerInterface;
  * DIコンテナの依存関係定義
  */
 return [
+	\BidsRtc\Backend\Service\Auth\DpopProof::class => DI\autowire()
+		->constructorParameter('publicBaseUrl', defined('BIDS_RTC_PUBLIC_ORIGIN') ? BIDS_RTC_PUBLIC_ORIGIN : DI\get('dpop.public_base_url')),
+
 	// Response Factory
 	Psr\Http\Message\ResponseFactoryInterface::class => DI\factory([Slim\Factory\AppFactory::class, 'determineResponseFactory']),
 
@@ -39,6 +42,9 @@ return [
 
 	// PDO
 	PDO::class => DI\factory(function (ContainerInterface $c) {
+		if ($c->get('mode') === 'prod' && $c->get('pdo.password') === '') {
+			throw new RuntimeException('Production database password is required');
+		}
 		return new PDO(
 			$c->get('pdo.dsn'),
 			$c->get('pdo.username'),
@@ -78,7 +84,7 @@ return [
 			$factory = $factory->withServiceAccount($fakeServiceAccount);
 		}
 
-		return $factory->withHttpLogger($c->get(Psr\Log\LoggerInterface::class));
+		return $factory;
 	}),
 
 	// Firebase Auth
@@ -109,14 +115,16 @@ return [
 
 	// Services
 	\BidsRtc\Backend\Service\AppManagementService::class => DI\autowire(),
-	\BidsRtc\Backend\Service\ClientManagementService::class => DI\autowire(),
+	\BidsRtc\Backend\Service\ClientManagementService::class => DI\autowire()
+		->constructorParameter('dpop', DI\get(\BidsRtc\Backend\Service\Auth\DpopProof::class)),
 
 	// MyJwtUtil — issuer は config から注入
 	\BidsRtc\Backend\Service\MyJwtUtil::class => DI\autowire()
-		->constructorParameter('issuer', DI\get('my-auth.issuer')),
+		->constructorParameter('issuer', defined('BIDS_RTC_STAGING_USERS') ? 'bids-rtc-staging' : DI\get('my-auth.issuer')),
 
 	// SDPExchangeService 関連
-	\BidsRtc\Backend\Service\SDPEncryptAndDecrypt::class => DI\autowire(),
+	\BidsRtc\Backend\Service\SDPEncryptAndDecrypt::class => DI\autowire()
+		->constructorParameter('encodedKey', DI\get('sdp.encryption_key')),
 	\BidsRtc\Backend\Service\SDPExchangeService::class => DI\autowire(),
 	\BidsRtc\Backend\Repository\SdpTableRepository::class => DI\autowire(),
 

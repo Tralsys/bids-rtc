@@ -21,6 +21,6 @@ class RetValueOrError extends \Exception
 
   public function getResponseWithJson(ResponseInterface $response): ResponseInterface
   {
-    return Utils::withError($response, $this->statusCode, $this->errorMessage, $this->errorCode);
+    return Utils::withError($response, $this->statusCode, $this->statusCode === 500 ? 'Internal server error' : $this->errorMessage, $this->errorCode);
   }
 }

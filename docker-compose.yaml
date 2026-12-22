@@ -3,7 +3,7 @@ services:
     image: nginx:1.26.3-alpine-slim
     hostname: proxy
     ports:
-      - "80:80"
+      - "127.0.0.1:80:80"
     networks:
       - proxy-front
       - proxy-backend
@@ -35,8 +35,11 @@ services:
       - backend-firebase
       - proxy-backend
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     environment:
+      - APP_ENV=dev
+      - DPOP_PUBLIC_BASE_URL
+      - SDP_ENCRYPTION_KEY
       - FIREBASE_AUTH_EMULATOR_HOST=firebase:9099
     volumes:
       - type: bind
@@ -64,8 +67,8 @@ services:
     networks:
       - backend-firebase
     ports:
-      - "9099:9099"
-      - "4000:4000"
+      - "127.0.0.1:9099:9099"
+      - "127.0.0.1:4000:4000"
     volumes:
       - type: bind
         source: ./dev/firebase/init
@@ -102,7 +105,7 @@ services:
     environment:
       - PMA_HOST=mysql
     ports:
-      - "8081:80"
+      - "127.0.0.1:8081:80"
     depends_on:
       - mysql
 volumes:

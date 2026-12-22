@@ -96,7 +96,7 @@ class AdminController
 
 				$filePath = $logDir . DIRECTORY_SEPARATOR . $file;
 
-				if (is_file($filePath) && $this->isAllowedLogFile($file)) {
+				if (!is_link($filePath) && is_file($filePath) && $this->isAllowedLogFile($file)) {
 					$size = filesize($filePath);
 					$mtime = filemtime($filePath);
 
@@ -187,18 +187,18 @@ class AdminController
 
 			$filePath = $logDir . DIRECTORY_SEPARATOR . $filename;
 
-			if (!file_exists($filePath) || !is_file($filePath)) {
+			if (is_link($filePath) || !is_file($filePath)) {
 				return Utils::withError($response, 404, 'Log file not found');
 			}
 
-			$content = file_get_contents($filePath);
+			$content = file_get_contents($filePath, false, null, 0, 1024 * 1024);
 			if ($content === false) {
 				return Utils::withError($response, 500, 'Failed to read log file');
 			}
 
 			$lines = substr_count($content, "\n");
 
-			return Utils::withJson($response, [
+			return Utils::withJson($response->withHeader('Cache-Control', 'no-store'), [
 				'filename' => $filename,
 				'content' => $content,
 				'lines' => $lines,

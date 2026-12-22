@@ -64,21 +64,28 @@ class ClientManagementController
     description: 'クライアントが見つからない',
     content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')
   )]
+  #[OA\Parameter(
+    name: 'DPoP',
+    in: 'header',
+    description: 'DPoP proof JWT. Include at registration to bind the client; required when using a bound refresh token.',
+    schema: new OA\Schema(type: 'string'),
+  )]
   public function getClientAccessToken(
     ServerRequestInterface $request,
     ResponseInterface $response,
   ): ResponseInterface {
     try {
-      $unverifiedRawRefreshToken = $request->getBody()->getContents();
+      $unverifiedRawRefreshToken = $request->getBody()->read(8193);
 
-      if ($unverifiedRawRefreshToken === '') {
-        return Utils::withError($response, 400, 'Empty request body');
+      if ($unverifiedRawRefreshToken === '' || strlen($unverifiedRawRefreshToken) > 8192) {
+        return Utils::withError($response, 400, 'Invalid request body');
       }
 
-      $accessToken = $this->service->getClientAccessToken($unverifiedRawRefreshToken);
+      $accessToken = $this->service->getClientAccessToken($unverifiedRawRefreshToken, $request);
 
       $response = $response
         ->withHeader('Content-Type', 'application/jose')
+        ->withHeader('Cache-Control', 'no-store')
         ->withStatus(200);
       $response->getBody()->write($accessToken);
 
@@ -87,7 +94,7 @@ class ClientManagementController
       return $e->getResponseWithJson($response);
     } catch (\Exception $e) {
       $this->logger->error($e->getMessage());
-      return Utils::withError($response, 500, $e->getMessage());
+      return Utils::withError($response, 500, 'Internal server error');
     }
   }
 
@@ -122,25 +129,31 @@ class ClientManagementController
     description: 'クライアントが見つからない',
     content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')
   )]
+  #[OA\Parameter(
+    name: 'DPoP',
+    in: 'header',
+    description: 'DPoP proof JWT. Include at registration to bind the client; required when using a bound refresh token.',
+    schema: new OA\Schema(type: 'string'),
+  )]
   public function rotateClientToken(
     ServerRequestInterface $request,
     ResponseInterface $response,
   ): ResponseInterface {
     try {
-      $rawRefreshToken = $request->getBody()->getContents();
+      $rawRefreshToken = $request->getBody()->read(8193);
 
-      if ($rawRefreshToken === '') {
-        return Utils::withError($response, 400, 'Empty request body');
+      if ($rawRefreshToken === '' || strlen($rawRefreshToken) > 8192) {
+        return Utils::withError($response, 400, 'Invalid request body');
       }
 
-      $tokenPair = $this->service->rotateRefreshToken($rawRefreshToken);
+      $tokenPair = $this->service->rotateRefreshToken($rawRefreshToken, $request);
 
-      return Utils::withJson($response, $tokenPair);
+      return Utils::withJson($response->withHeader('Cache-Control', 'no-store'), $tokenPair);
     } catch (RetValueOrError $e) {
       return $e->getResponseWithJson($response);
     } catch (\Exception $e) {
       $this->logger->error($e->getMessage());
-      return Utils::withError($response, 500, $e->getMessage());
+      return Utils::withError($response, 500, 'Internal server error');
     }
   }
 
@@ -183,7 +196,7 @@ class ClientManagementController
       return $e->getResponseWithJson($response);
     } catch (\Exception $e) {
       $this->logger->error($e->getMessage());
-      return Utils::withError($response, 500, $e->getMessage());
+      return Utils::withError($response, 500, 'Internal server error');
     }
   }
 
@@ -217,6 +230,12 @@ class ClientManagementController
     description: 'エラー',
     content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')
   )]
+  #[OA\Parameter(
+    name: 'DPoP',
+    in: 'header',
+    description: 'DPoP proof JWT. Include at registration to bind the client; required when using a bound refresh token.',
+    schema: new OA\Schema(type: 'string'),
+  )]
   public function registerClientInfo(
     ServerRequestInterface $request,
     ResponseInterface $response,
@@ -231,11 +250,11 @@ class ClientManagementController
       $name = $body['name'] ?? '';
       $appIdStr = $body['app_id'] ?? '';
 
-      if (!Uuid::isValid($appIdStr)) {
+      if (!is_string($appIdStr) || !Uuid::isValid($appIdStr)) {
         return Utils::withError($response, 400, 'Invalid app_id format');
       }
 
-      if ($name === '') {
+      if (!is_string($name) || $name === '') {
         return Utils::withError($response, 400, 'Client name is required');
       }
 
@@ -244,14 +263,14 @@ class ClientManagementController
       }
 
       $appId = Uuid::fromString($appIdStr);
-      $clientInfoWithToken = $this->service->registerClientInfo($appId, $name);
+      $clientInfoWithToken = $this->service->registerClientInfo($appId, $name, $request);
 
-      return Utils::withJson($response, $clientInfoWithToken, 201);
+      return Utils::withJson($response->withHeader('Cache-Control', 'no-store'), $clientInfoWithToken, 201);
     } catch (RetValueOrError $e) {
       return $e->getResponseWithJson($response);
     } catch (\Exception $e) {
       $this->logger->error($e->getMessage());
-      return Utils::withError($response, 500, $e->getMessage());
+      return Utils::withError($response, 500, 'Internal server error');
     }
   }
 
@@ -314,7 +333,7 @@ class ClientManagementController
       return $e->getResponseWithJson($response);
     } catch (\Exception $e) {
       $this->logger->error($e->getMessage());
-      return Utils::withError($response, 500, $e->getMessage());
+      return Utils::withError($response, 500, 'Internal server error');
     }
   }
 
@@ -375,7 +394,7 @@ class ClientManagementController
       return $e->getResponseWithJson($response);
     } catch (\Exception $e) {
       $this->logger->error($e->getMessage());
-      return Utils::withError($response, 500, $e->getMessage());
+      return Utils::withError($response, 500, 'Internal server error');
     }
   }
 }

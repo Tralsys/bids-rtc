@@ -40,7 +40,7 @@ class SDPExchangeController
     path: '/offer',
     operationId: 'registerOffer',
     summary: 'SDP Offerを登録',
-    security: [['bearerAuth' => []]],
+    security: [['bearerAuth' => []], ['dpopAuth' => []]],
     tags: ['SDP Exchange']
   )]
   #[OA\Parameter(
@@ -120,7 +120,7 @@ class SDPExchangeController
       return $e->getResponseWithJson($response);
     } catch (\Exception $e) {
       $this->logger->error($e->getMessage());
-      return Utils::withError($response, 500, $e->getMessage());
+      return Utils::withError($response, 500, 'Internal server error');
     }
   }
 
@@ -131,7 +131,7 @@ class SDPExchangeController
     path: '/answer',
     operationId: 'registerAnswer',
     summary: 'SDP Answerを登録',
-    security: [['bearerAuth' => []]],
+    security: [['bearerAuth' => []], ['dpopAuth' => []]],
     tags: ['SDP Exchange']
   )]
   #[OA\Parameter(
@@ -226,7 +226,7 @@ class SDPExchangeController
       return $e->getResponseWithJson($response);
     } catch (\Exception $e) {
       $this->logger->error($e->getMessage());
-      return Utils::withError($response, 500, $e->getMessage());
+      return Utils::withError($response, 500, 'Internal server error');
     }
   }
 
@@ -237,7 +237,7 @@ class SDPExchangeController
     path: '/answer/{sdpId}',
     operationId: 'getAnswer',
     summary: 'SDP Answerを取得',
-    security: [['bearerAuth' => []]],
+    security: [['bearerAuth' => []], ['dpopAuth' => []]],
     tags: ['SDP Exchange']
   )]
   #[OA\Parameter(
@@ -309,7 +309,7 @@ class SDPExchangeController
       return $e->getResponseWithJson($response);
     } catch (\Exception $e) {
       $this->logger->error($e->getMessage());
-      return Utils::withError($response, 500, $e->getMessage());
+      return Utils::withError($response, 500, 'Internal server error');
     }
   }
 
@@ -320,7 +320,7 @@ class SDPExchangeController
     path: '/exchange/{sdpId}',
     operationId: 'deleteSDPExchange',
     summary: 'SDP交換を削除',
-    security: [['bearerAuth' => []]],
+    security: [['bearerAuth' => []], ['dpopAuth' => []]],
     tags: ['SDP Exchange']
   )]
   #[OA\Parameter(
@@ -387,7 +387,7 @@ class SDPExchangeController
       return $e->getResponseWithJson($response);
     } catch (\Exception $e) {
       $this->logger->error($e->getMessage());
-      return Utils::withError($response, 500, $e->getMessage());
+      return Utils::withError($response, 500, 'Internal server error');
     }
   }
 }

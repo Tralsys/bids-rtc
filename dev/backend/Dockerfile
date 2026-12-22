@@ -1,7 +1,7 @@
 FROM php:8.3-apache
 
 # Install composer
-COPY --from=composer:2.8.2 /usr/bin/composer /usr/bin/composer
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 # Install dependencies
 RUN apt-get update \
@@ -34,10 +34,7 @@ RUN mkdir -p \
   && chmod -R 775 /var/www/html/logs /var/www/html/cache
 
 # Copy composer files and install deps
-COPY ./composer.json /var/www/html/composer.json
-# Copy lock file only if present to leverage caching; ignore error if missing
-# hadolint ignore=DL3059
-RUN if [ -f /var/www/html/composer.lock ]; then true; fi
+COPY composer.json composer.lock ./
 RUN composer install --no-interaction --prefer-dist --no-dev
 
 # Copy application source

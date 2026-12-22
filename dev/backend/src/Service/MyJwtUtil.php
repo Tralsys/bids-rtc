@@ -68,7 +68,8 @@ class MyJwtUtil
 
 		// 有効期限チェック
 		$now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
-		if ($token->isExpired($now)) {
+		if (!($token->claims()->get(RegisteredClaims::EXPIRATION_TIME) instanceof \DateTimeImmutable)
+			|| $token->isExpired($now)) {
 			throw new RetValueOrError(401, 'Token is expired');
 		}
 
@@ -79,12 +80,20 @@ class MyJwtUtil
 		/** @var \DateTimeImmutable|null $issuedAt */
 		$issuedAt = $token->claims()->get(RegisteredClaims::ISSUED_AT);
 
-		if ($uid === null || $appIdStr === null || $clientIdStr === null || $issuedAt === null) {
+		if (!is_string($uid) || $uid === '' || !is_string($appIdStr) || !is_string($clientIdStr)
+			|| !($issuedAt instanceof \DateTimeImmutable) || $issuedAt > $now) {
 			throw new RetValueOrError(401, 'Invalid token: missing required claims');
 		}
 
 		if (!Uuid::isValid($appIdStr) || !Uuid::isValid($clientIdStr)) {
 			throw new RetValueOrError(401, 'Invalid token: claim is not a valid UUID');
+		}
+
+		$confirmation = $token->claims()->get('cnf');
+		$thumbprint = is_array($confirmation) ? ($confirmation['jkt'] ?? null) : null;
+		if ($token->claims()->has('cnf') && (!is_string($thumbprint)
+			|| !preg_match('/\A[A-Za-z0-9_-]{43}\z/', $thumbprint))) {
+			throw new RetValueOrError(401, 'Invalid token confirmation');
 		}
 
 		return new MyJwtClaims(
@@ -93,25 +102,31 @@ class MyJwtUtil
 			clientId: Uuid::fromString($clientIdStr),
 			keyType: $keyType,
 			issuedAt: $issuedAt,
+			dpopThumbprint: $thumbprint,
 		);
 	}
 
 	/**
 	 * アクセストークン (typ=access, exp=now+1h) を発行して JWT 文字列を返す。
 	 */
-	public function issueAccessToken(string $uid, UuidInterface $appId, UuidInterface $clientId): string
+	public function issueAccessToken(string $uid, UuidInterface $appId, UuidInterface $clientId, ?string $thumbprint = null): string
 	{
 		$now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
 		$exp = $now->add(new \DateInterval(self::ACCESS_TOKEN_EXPIRE_INTERVAL));
 
-		return $this->jwtConfig->builder()
+		$builder = $this->jwtConfig->builder()
 			->issuedBy($this->issuer)
 			->issuedAt($now)
 			->expiresAt($exp)
 			->relatedTo($uid)
 			->withClaim(self::APP_ID_CLAIM, $appId->toString())
 			->withClaim(self::CLIENT_ID_CLAIM, $clientId->toString())
-			->withClaim(self::KEY_TYPE_CLAIM, MyJwtClaims::KEY_TYPE_ACCESS)
+			->withClaim(self::KEY_TYPE_CLAIM, MyJwtClaims::KEY_TYPE_ACCESS);
+		if ($thumbprint !== null) {
+			$builder = $builder->withClaim('cnf', ['jkt' => $thumbprint]);
+		}
+
+		return $builder
 			->getToken($this->jwtConfig->signer(), $this->jwtConfig->signingKey())
 			->toString();
 	}
@@ -119,12 +134,12 @@ class MyJwtUtil
 	/**
 	 * リフレッシュトークン (typ=refresh, exp=now+1y) を発行して JWT 文字列を返す。
 	 */
-	public function issueRefreshToken(string $uid, UuidInterface $appId, UuidInterface $clientId): string
+	public function issueRefreshToken(string $uid, UuidInterface $appId, UuidInterface $clientId, ?string $thumbprint = null): string
 	{
 		$now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
 		$exp = $now->add(new \DateInterval(self::REFRESH_TOKEN_EXPIRE_INTERVAL));
 
-		return $this->jwtConfig->builder()
+		$builder = $this->jwtConfig->builder()
 			->issuedBy($this->issuer)
 			->issuedAt($now)
 			->expiresAt($exp)
@@ -132,6 +147,12 @@ class MyJwtUtil
 			->withClaim(self::APP_ID_CLAIM, $appId->toString())
 			->withClaim(self::CLIENT_ID_CLAIM, $clientId->toString())
 			->withClaim(self::KEY_TYPE_CLAIM, MyJwtClaims::KEY_TYPE_REFRESH)
+			->identifiedBy(Uuid::uuid4()->toString());
+		if ($thumbprint !== null) {
+			$builder = $builder->withClaim('cnf', ['jkt' => $thumbprint]);
+		}
+
+		return $builder
 			->getToken($this->jwtConfig->signer(), $this->jwtConfig->signingKey())
 			->toString();
 	}

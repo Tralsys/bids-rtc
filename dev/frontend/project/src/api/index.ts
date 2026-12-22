@@ -4,7 +4,7 @@ import {
 	Configuration,
 	SDPExchangeApi,
 } from "@tralsys/bids-rtc-signaling-api";
-import { IS_DOCKER_DEBUG, IS_LOCAL_DEBUG } from "../constants";
+import { API_BASE_PATH } from "../constants";
 import { auth } from "../firebase/firebase";
 
 export const xClientId = (() => {
@@ -32,11 +32,7 @@ export const xClientId = (() => {
 })();
 
 const apiConfig = new Configuration({
-	basePath: IS_LOCAL_DEBUG
-		? "http://localhost:8080/api"
-		: IS_DOCKER_DEBUG
-		? `${window.location.origin}/api`
-		: undefined,
+	basePath: new URL(API_BASE_PATH, window.location.origin).toString(),
 	accessToken: async () => {
 		return (await auth.currentUser?.getIdToken()) ?? "";
 	},

@@ -60,20 +60,12 @@ class AuthMiddleware implements MiddlewareInterface
 				}
 
 				$uid = $claims['user_id'];
-				$this->logger->debug('Token parsed (emulator mode)', [
-					'uid' => $uid,
-					'claims' => $claims,
-				]);
 			} else {
 				// Verify the ID token for production
-				$verifiedIdToken = $this->firebaseAuth->verifyIdToken($idToken);
+				$verifiedIdToken = $this->firebaseAuth->verifyIdToken($idToken, checkIfRevoked: true);
 				$claims = $verifiedIdToken->claims()->all();
 				$uid = $verifiedIdToken->claims()->get('sub');
 
-				$this->logger->debug('Token verified', [
-					'uid' => $uid,
-					'claims' => $claims,
-				]);
 			}
 		} catch (\Kreait\Firebase\Exception\Auth\FailedToVerifyToken $e) {
 			$this->logger->warning('Failed to verify Firebase token', [
@@ -88,12 +80,20 @@ class AuthMiddleware implements MiddlewareInterface
 			return $this->unauthorizedResponse('Authentication error');
 		}
 
+		if (!is_string($uid) || $uid === '') {
+			return $this->unauthorizedResponse('Invalid user identity');
+		}
+
+		if (defined('BIDS_RTC_STAGING_USERS') && !in_array($uid, BIDS_RTC_STAGING_USERS, true)) {
+			return $this->unauthorizedResponse('Staging account required');
+		}
+
 		// Add user info to request attributes
 		$request = $request->withAttribute(Constants::ATTR_NAME_UID, $uid);
 
 		// Extract role from custom claims
 		// Firebase stores custom claims at the root level of the token
-		$role = $claims['role'] ?? null;
+		$role = defined('BIDS_RTC_STAGING_USERS') ? null : ($claims['role'] ?? null);
 
 		if ($role !== null) {
 			$request = $request->withAttribute(Constants::ATTR_NAME_USER_ROLE, $role);

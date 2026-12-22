@@ -4,76 +4,51 @@ declare(strict_types=1);
 
 namespace BidsRtc\Backend\Service;
 
-/**
- * SDP の暗号化・復号ユーティリティ
- *
- * AES-256-CBC を使用し、鍵はユーザー ID の SHA-256 ハッシュ (raw 32 バイト) とする。
- * IV はランダム 16 バイトを生成し、暗号文の先頭に付与する。
- */
+use BidsRtc\Backend\RetValueOrError;
+
 class SDPEncryptAndDecrypt
 {
-	private const string ENCRYPT_METHOD = 'AES-256-CBC';
+	private const string METHOD = 'aes-256-gcm';
+	private const string VERSION = "\x01";
+	private const int NONCE_LENGTH = 12;
+	private const int TAG_LENGTH = 16;
 
-	// `openssl_cipher_key_length($ENCRYPT_METHOD)` の結果 (32 バイト)
-	private const int ENCRYPT_KEY_LENGTH = 32;
+	private readonly string $key;
 
-	// `openssl_cipher_iv_length($ENCRYPT_METHOD)` の結果 (16 バイト)
-	private const int ENCRYPT_IV_LENGTH = 16;
-
-	private const int ENCRYPT_OPTS = OPENSSL_RAW_DATA;
-
-	/**
-	 * rawUserId から暗号化鍵を導出する
-	 *
-	 * SHA-256 の raw 出力が ENCRYPT_KEY_LENGTH バイトになる。
-	 */
-	private function deriveKey(string $rawUserId): string
+	public function __construct(string $encodedKey)
 	{
-		return hash('sha256', $rawUserId, true);
+		$key = base64_decode($encodedKey, true);
+		if ($key === false || strlen($key) !== 32) {
+			throw new RetValueOrError(503, 'SDP encryption is unavailable');
+		}
+		$this->key = $key;
 	}
 
-	/**
-	 * 平文を暗号化して IV + 暗号文のバイト列を返す
-	 *
-	 * @param string $rawUserId 暗号化鍵の導出に使うユーザー ID (raw)
-	 * @param string $plain     暗号化する平文
-	 * @return string           IV (16 バイト) + 暗号文 の生バイト列
-	 */
 	public function encrypt(string $rawUserId, string $plain): string
 	{
-		$key = $this->deriveKey($rawUserId);
-		$iv = openssl_random_pseudo_bytes(self::ENCRYPT_IV_LENGTH);
+		$nonce = random_bytes(self::NONCE_LENGTH);
 		$encrypted = openssl_encrypt(
-			$plain,
-			self::ENCRYPT_METHOD,
-			$key,
-			self::ENCRYPT_OPTS,
-			$iv,
+			$plain, self::METHOD, $this->key, OPENSSL_RAW_DATA, $nonce, $tag,
+			'bids-rtc:sdp:v1:' . $rawUserId, self::TAG_LENGTH,
 		);
-		// IV を先頭に付与して返す
-		return $iv . $encrypted;
+		if ($encrypted === false) {
+			throw new RetValueOrError(503, 'SDP encryption is unavailable');
+		}
+		return self::VERSION . $nonce . $tag . $encrypted;
 	}
 
-	/**
-	 * 暗号化バイト列を復号して平文を返す
-	 *
-	 * @param string $rawUserId  暗号化鍵の導出に使うユーザー ID (raw)
-	 * @param string $protected  IV (16 バイト) + 暗号文 の生バイト列
-	 * @return string|null       復号された平文。失敗した場合は null
-	 */
 	public function decrypt(string $rawUserId, string $protected): ?string
 	{
-		$key = $this->deriveKey($rawUserId);
-		$iv = substr($protected, 0, self::ENCRYPT_IV_LENGTH);
-		$encrypted = substr($protected, self::ENCRYPT_IV_LENGTH);
-		$result = openssl_decrypt(
-			$encrypted,
-			self::ENCRYPT_METHOD,
-			$key,
-			self::ENCRYPT_OPTS,
-			$iv,
+		$tagOffset = 1 + self::NONCE_LENGTH;
+		$dataOffset = $tagOffset + self::TAG_LENGTH;
+		if (strlen($protected) < $dataOffset || $protected[0] !== self::VERSION) {
+			return null;
+		}
+		$plain = openssl_decrypt(
+			substr($protected, $dataOffset), self::METHOD, $this->key, OPENSSL_RAW_DATA,
+			substr($protected, 1, self::NONCE_LENGTH), substr($protected, $tagOffset, self::TAG_LENGTH),
+			'bids-rtc:sdp:v1:' . $rawUserId,
 		);
-		// openssl_decrypt は失敗時に false を返す
-		return $result === false ? null : $result;
+		return $plain === false ? null : $plain;
 	}
 }

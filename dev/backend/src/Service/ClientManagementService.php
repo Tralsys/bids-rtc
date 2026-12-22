@@ -10,6 +10,7 @@ use BidsRtc\Backend\Model\ClientTokenPair;
 use BidsRtc\Backend\Repository\ClientTableRepository;
 use BidsRtc\Backend\RetValueOrError;
 use BidsRtc\Backend\Service\Auth\MyJwtClaims;
+use BidsRtc\Backend\Service\Auth\DpopProof;
 use BidsRtc\Backend\Utils;
 use PDO;
 use Psr\Http\Message\ResponseInterface;
@@ -34,6 +35,7 @@ class ClientManagementService
     private readonly PDO $db,
     private readonly LoggerInterface $logger,
     private readonly MyJwtUtil $jwtUtil,
+    private readonly ?DpopProof $dpop = null,
   ) {
     $this->repo = new ClientTableRepository($this->db, $this->logger);
   }
@@ -93,7 +95,7 @@ class ClientManagementService
    *
    * @throws RetValueOrError 400/401/404 のいずれか
    */
-  public function getClientAccessToken(string $unverifiedRawRefreshToken): string
+  public function getClientAccessToken(string $unverifiedRawRefreshToken, ?ServerRequestInterface $request = null): string
   {
     // JWT パース + 署名/issuer 検証
     $claims = $this->jwtUtil->parseAndValidate($unverifiedRawRefreshToken);
@@ -122,8 +124,10 @@ class ClientManagementService
       throw new RetValueOrError(401, 'Invalid refresh token');
     }
 
+    $this->verifyRefreshProof($claims, $request);
+
     // 新しいアクセストークンを発行して返す
-    return $this->jwtUtil->issueAccessToken($claims->uid, $claims->appId, $claims->clientId);
+    return $this->jwtUtil->issueAccessToken($claims->uid, $claims->appId, $claims->clientId, $claims->dpopThumbprint);
   }
 
   /**
@@ -132,7 +136,7 @@ class ClientManagementService
    *
    * @throws RetValueOrError 400/401/404 のいずれか
    */
-  public function rotateRefreshToken(string $unverifiedRawRefreshToken): ClientTokenPair
+  public function rotateRefreshToken(string $unverifiedRawRefreshToken, ?ServerRequestInterface $request = null): ClientTokenPair
   {
     $claims = $this->jwtUtil->parseAndValidate($unverifiedRawRefreshToken);
 
@@ -156,8 +160,10 @@ class ClientManagementService
       throw new RetValueOrError(401, 'Invalid refresh token');
     }
 
-    $newRefreshToken = $this->jwtUtil->issueRefreshToken($claims->uid, $claims->appId, $claims->clientId);
-    $newAccessToken  = $this->jwtUtil->issueAccessToken($claims->uid, $claims->appId, $claims->clientId);
+    $this->verifyRefreshProof($claims, $request);
+
+    $newRefreshToken = $this->jwtUtil->issueRefreshToken($claims->uid, $claims->appId, $claims->clientId, $claims->dpopThumbprint);
+    $newAccessToken  = $this->jwtUtil->issueAccessToken($claims->uid, $claims->appId, $claims->clientId, $claims->dpopThumbprint);
     $newHash         = self::hashToken($newRefreshToken);
 
     try {
@@ -172,6 +178,23 @@ class ClientManagementService
     }
 
     return new ClientTokenPair($newRefreshToken, $newAccessToken);
+  }
+
+  private function verifyRefreshProof(MyJwtClaims $claims, ?ServerRequestInterface $request): void
+  {
+    if ($claims->dpopThumbprint !== null) {
+      if ($request === null) {
+        throw new RetValueOrError(401, 'DPoP proof required');
+      }
+      $this->proofVerifier()->verify($request, $claims->dpopThumbprint);
+    } elseif ($request?->hasHeader('DPoP')) {
+      throw new RetValueOrError(401, 'Register a DPoP client to use a proof');
+    }
+  }
+
+  private function proofVerifier(): DpopProof
+  {
+    return $this->dpop ?? throw new RetValueOrError(503, 'DPoP is unavailable');
   }
 
   /**
@@ -217,6 +240,7 @@ class ClientManagementService
   public function registerClientInfo(
     UuidInterface $appId,
     string $name,
+    ?ServerRequestInterface $request = null,
   ): ClientInfoWithToken {
     try {
       // クライアント数の上限チェック
@@ -227,8 +251,13 @@ class ClientManagementService
 
       $clientId = Uuid::uuid7();
 
+      $thumbprint = null;
+      if ($request?->hasHeader('DPoP')) {
+        $thumbprint = $this->proofVerifier()->verify($request);
+      }
+
       // JWT リフレッシュトークンの生成
-      $refreshToken = $this->jwtUtil->issueRefreshToken($this->rawUserId, $appId, $clientId);
+      $refreshToken = $this->jwtUtil->issueRefreshToken($this->rawUserId, $appId, $clientId, $thumbprint);
       $refreshTokenHash = self::hashToken($refreshToken);
 
       $this->db->beginTransaction();

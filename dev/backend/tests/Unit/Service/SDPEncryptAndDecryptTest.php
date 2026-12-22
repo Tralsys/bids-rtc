@@ -13,7 +13,7 @@ class SDPEncryptAndDecryptTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->sut = new SDPEncryptAndDecrypt();
+        $this->sut = new SDPEncryptAndDecrypt(base64_encode(random_bytes(32)));
     }
 
     /**
@@ -31,7 +31,7 @@ class SDPEncryptAndDecryptTest extends TestCase
     }
 
     /**
-     * Test 2: encrypted output is longer than the plaintext (IV + ciphertext).
+     * Test 2: encrypted output is longer than the plaintext (nonce + tag + ciphertext).
      */
     public function testEncryptProducesNonEmptyBytes(): void
     {
@@ -40,7 +40,6 @@ class SDPEncryptAndDecryptTest extends TestCase
 
         $protected = $this->sut->encrypt($userId, $plain);
 
-        // IV is 16 bytes; ciphertext is at least as long as plain (AES block-padded).
         $this->assertGreaterThan(strlen($plain), strlen($protected));
     }
 
@@ -65,14 +64,19 @@ class SDPEncryptAndDecryptTest extends TestCase
     public function testDecryptInvalidDataReturnsNull(): void
     {
         $userId    = 'user-id-abc123';
-        $plain     = 'original SDP';
-        $garbage   = random_bytes(64); // random IV + random "ciphertext"
+        $garbage   = random_bytes(64);
 
         $result = $this->sut->decrypt($userId, $garbage);
 
-        // Either null (openssl rejects it) or the garbage decodes to something
-        // that is definitely not the original plaintext.
-        $this->assertNotSame($plain, $result);
+        $this->assertNull($result);
+    }
+
+    public function testModifiedCiphertextIsRejected(): void
+    {
+        $protected = $this->sut->encrypt('user', 'sensitive SDP');
+        $last = strlen($protected) - 1;
+        $protected[$last] = $protected[$last] ^ "\x01";
+        $this->assertNull($this->sut->decrypt('user', $protected));
     }
 
     /**

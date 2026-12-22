@@ -81,7 +81,7 @@ class ApplicationManagementController
 			return $e->getResponseWithJson($response);
 		} catch (\Exception $e) {
 			$this->logger->error($e->getMessage());
-			return Utils::withError($response, 500, $e->getMessage());
+			return Utils::withError($response, 500, 'Internal server error');
 		}
 	}
 
@@ -155,7 +155,7 @@ class ApplicationManagementController
 			return $e->getResponseWithJson($response);
 		} catch (\Exception $e) {
 			$this->logger->error($e->getMessage());
-			return Utils::withError($response, 500, $e->getMessage());
+			return Utils::withError($response, 500, 'Internal server error');
 		}
 	}
 }

@@ -1,226 +1,37 @@
-# Backend Migration Progress
+# BIDS WebRTC Signaling API
 
-## 概要
+PHP 8.3 / Slim 4 / MySQL。OpenAPIの定義元はコントローラーとモデルのPHP属性です。定義を変更したら、このディレクトリで `composer generate-openapi` を実行します。生成先は [docs/openapi.yaml](docs/openapi.yaml) です。
 
-`signaling-api`から`backend`へのディレクトリ・実装移行作業の進捗状況
+## 認証
 
-## 完了した作業
+- `/apps`、`/clients`、`/admin/logs` はFirebase IDトークンを `Authorization: Bearer …` で送ります。ログ閲覧にはFirebaseの管理者クレームも必要です。
+- SDP交換には登録済みWebRTCクライアントのアクセストークンと、登録時に発行された `X-Client-Id` を送ります。既存のBearerクライアントはそのまま利用できます。クライアントを削除すると、そのクライアントのアクセストークンも以降のリクエストで拒否されます。
+- DPoPを有効にしたクライアントでは、リフレッシュトークンとアクセストークンの両方を登録時の鍵に紐づけます。既存のBearerクライアントを移行する場合は、DPoPクライアントを新規登録してから古いクライアントを削除してください。
 
-### 1. プロジェクト構造の作成 ✅
+### DPoPの利用手順
 
-- `dev/backend`ディレクトリの作成
-- `composer.json`の作成（swagger-php 含む）
-- 基本的なディレクトリ構造の整備
+1. クライアントで2048〜4096ビットのRSA鍵ペア（公開指数65537）を生成し、秘密鍵を安全に保管します。`POST /clients` にはFirebaseのBearerと、クライアントの鍵で署名した `DPoP` ヘッダーを送ります。
+2. `PUT /client_token` ではリフレッシュトークンを `application/jose` の本文に入れ、新しい `DPoP` ヘッダーを送ります。レスポンスはアクセストークンJWTです。`POST /client_token/rotate` にも同じ形式で送信でき、レスポンスの `refresh_token` と `access_token` を保存します。
+3. SDP交換では `Authorization: DPoP <access-token>`、`DPoP: <proof-jwt>`、`X-Client-Id` を送ります。
 
-```
-dev/backend/
-├── bin/
-│   └── generate-openapi.php    # OpenAPI YAML生成スクリプト
-├── config/
-│   ├── dev/
-│   │   └── default.php         # 開発環境設定
-│   ├── prod/
-│   │   └── default.php         # 本番環境設定
-│   ├── dependencies.php        # DI設定
-│   └── routes.php             # ルート定義（全エンドポイント）
-├── public/
-│   └── index.php              # エントリーポイント
-└── src/
-    ├── Constants.php          # 定数定義
-    ├── Utils.php              # ユーティリティ関数
-    ├── RetValueOrError.php    # エラーハンドリング
-    ├── Controller/            # コントローラー層（全5クラス）
-    ├── Model/                 # モデル層（全10クラス以上）
-    ├── Service/               # サービス層（3クラス）
-    └── Repository/            # リポジトリ層（2クラス）
-```
+Proof JWTのヘッダーは `typ: dpop+jwt`、`alg: RS256`、公開JWK（`kty`、`n`、`e`）です。ペイロードには毎回新しい `jti`、Unix秒の `iat`、HTTPメソッド `htm`、クエリとフラグメントを除いた公開HTTPS URL `htu` を入れます。SDP交換時はさらに、送信するアクセストークンのSHA-256をパディングなしbase64urlにした `ath` を入れます。再試行時も新しいproofを生成してください。サーバーは直近60秒のproofを受け付け、共有MySQLの一意制約で同じ鍵と `jti` の再利用を拒否します。OAuth認可サーバーやnonce交渉は提供しません。[RFC 9449](https://www.rfc-editor.org/rfc/rfc9449.html)
 
-### 2. OpenAPI アノテーションによるスキーマ定義 ✅
+## デプロイと既存環境の更新
 
-swagger-php を使用して PHP コード内に OpenAPI 定義を記述
+- 既存DBには [1_dpop_replays.sql](../db/init_sql/1_dpop_replays.sql) を適用します。新規のDocker DBには起動時に適用されます。APIの複数レプリカは同じMySQLを使い、時刻を同期してください。
+- `DPOP_PUBLIC_BASE_URL` にクライアントがアクセスするHTTPSのベースURLを設定します。例は `https://rtc.example.com/api` です。この例ではリバースプロキシが `/api` を除いてバックエンドへ転送します。バックエンドはTLSを終端する信頼済みプロキシ経由で公開し、内部のHTTPポートは外部に公開しません。
+- `SDP_ENCRYPTION_KEY` に `openssl rand -base64 32` で生成した本番専用の秘密鍵を設定し、全レプリカで同一にします。新しいSDPレコードはAES-256-GCMで認証付き暗号化します。更新前のSDPレコードは読めないため、進行中のシグナリングを終えてから切り替えてください。更新後に新規接続を開始できます。
+- 本番では `APP_ENV=prod` を設定し、本番専用のJWT鍵、DB接続設定（`DB_DSN`、`DB_USERNAME`、`DB_PASSWORD` または本番設定ファイル）、Firebaseのプロジェクトとサービスアカウントを実行時に渡します。テスト用鍵は本番イメージのビルド対象から除外しています。Firebase Emulatorを指定した場合、本番APIは起動時のリクエストを拒否します。
+- ブラウザーとAPIを別オリジンにする場合は、`CORS_ALLOWED_ORIGINS` に許可するオリジンをカンマ区切りで指定します。
 
-#### モデルクラス
+## テスト
 
-- ✅ `ApiInfo.php` - API の基本情報
-- ✅ `ApplicationInfo.php` - アプリケーション情報
-- ✅ `ClientInfo.php` - クライアント情報
-- ✅ `ClientInfoWithToken.php` - トークン付きクライアント情報
-- ✅ `SDPOfferInfo.php` - SDP Offer 情報
-- ✅ `SDPAnswerInfo.php` - SDP Answer 情報
-- ✅ `PostSDPOfferInfoResponse.php` - Offer 登録レスポンス
-- ✅ `ErrorResponse.php` - エラーレスポンス
-- ✅ `DbAppInfo.php` - DB 用アプリケーション情報
-- ✅ `DbClientInfo.php` - DB 用クライアント情報
+リポジトリのルートから実行します。
 
-全てのモデルクラスに`#[OA\Schema]`アノテーションを追加し、プロパティごとに詳細な説明を記述
-
-### 3. コントローラーの完全実装 ✅
-
-#### ApiInfoController ✅
-
-- `GET /` - API 基本情報の取得
-- アノテーション: `#[OA\Get]`, `#[OA\Response]`
-
-#### ApplicationManagementController ✅
-
-- `GET /apps/{appId}` - アプリケーション情報の取得
-- `POST /apps` - アプリケーションの作成
-- 完全な OpenAPI アノテーション付き
-
-#### ClientManagementController ✅
-
-- `PUT /client_token` - クライアントアクセストークン取得
-- `GET /clients` - クライアント一覧取得
-- `POST /clients` - クライアント登録
-- `GET /clients/{clientId}` - クライアント情報取得
-- `DELETE /clients/{clientId}` - クライアント削除
-- 全エンドポイントに OpenAPI アノテーション付き
-
-#### SDPExchangeController ✅
-
-- `POST /offer` - SDP Offer 登録
-- `POST /answer` - SDP Answer 登録
-- `GET /answer/{sdpId}` - Answer 取得
-- `DELETE /exchange/{sdpId}` - SDP 交換削除
-- 全エンドポイントに OpenAPI アノテーション付き（実装はスタブ）
-
-#### AdminController ✅
-
-- `GET /admin/logs` - ログファイル一覧取得
-- `GET /admin/logs/{filename}` - ログファイル内容取得
-- セキュリティ対策（ディレクトリトラバーサル防止）実装済み
-
-### 4. サービス・リポジトリ層の完全実装 ✅
-
-#### AppManagementService & AppTableRepository ✅
-
-- アプリケーション管理のビジネスロジック
-- トランザクション処理
-- エラーハンドリング
-
-#### ClientManagementService & ClientTableRepository ✅
-
-- クライアント管理のビジネスロジック
-- リフレッシュトークン管理
-- クライアント数制限チェック
-- CRUD 操作の完全実装
-
-### 5. OpenAPI YAML 自動生成 ✅
-
-```bash
-cd dev/backend
-composer generate-openapi
-# または
-php bin/generate-openapi.php
+```sh
+docker compose -f docker-compose.test.yml --profile unit run --rm unit-test
+docker compose -f docker-compose.test.yml --profile integration run --rm integration-test
+docker compose -f docker-compose.test.yml --profile e2e run --rm e2e-runner
 ```
 
-生成されたファイル: `dev/backend/docs/openapi.yaml` (670 行)
-
-#### 生成された全エンドポイント
-
-```
-✅ GET    /                           - API情報取得
-✅ POST   /apps                       - アプリケーション作成
-✅ GET    /apps/{appId}               - アプリケーション情報取得
-✅ PUT    /client_token               - クライアントトークン取得
-✅ GET    /clients                    - クライアント一覧取得
-✅ POST   /clients                    - クライアント登録
-✅ GET    /clients/{clientId}         - クライアント情報取得
-✅ DELETE /clients/{clientId}         - クライアント削除
-✅ POST   /offer                      - SDP Offer登録
-✅ POST   /answer                     - SDP Answer登録
-✅ GET    /answer/{sdpId}             - SDP Answer取得
-✅ DELETE /exchange/{sdpId}           - SDP交換削除
-✅ GET    /admin/logs                 - ログ一覧取得
-✅ GET    /admin/logs/{filename}      - ログ内容取得
-```
-
-**全 14 エンドポイント実装完了!**
-
-## 残りの作業（オプショナル）
-
-### 1. SDP 交換機能の実装
-
-- [ ] `SDPExchangeService`の完全実装
-- [ ] `SdpTableRepository`の実装
-- [ ] 暗号化・復号化ロジックの移行
-- 現在: スタブ実装（501 Not Implemented）
-
-### 2. 認証関連の完全実装
-
-- [ ] `AuthMiddleware`の実装
-- [ ] Firebase 認証の統合
-- [ ] JWT 発行・検証機能
-- [ ] レート制限機能
-- 現在: 簡易実装（認証チェックはコメントアウト）
-
-### 3. データベーススキーマの確認
-
-- [ ] テーブル定義の確認と更新
-- [ ] マイグレーションファイルの作成
-
-## 新アーキテクチャの利点
-
-### 1. シンプルな構造
-
-- `RegisterRoutes.php`の巨大な配列定義を廃止
-- 各コントローラーメソッドにアノテーションを直接記述
-- ルート定義が`config/routes.php`で明確に管理される
-
-### 2. OpenAPI First → Code First
-
-- **旧**: OpenAPI YAML から PHP コードを生成
-- **新**: PHP コードから OpenAPI YAML を生成
-- メリット:
-  - 実装とドキュメントの乖離がなくなる
-  - PHP コードが唯一の真実の情報源（Single Source of Truth）
-  - IDE の補完が効く
-
-### 3. 型安全性の向上
-
-- PHP 8.3 の機能を活用（readonly properties、named arguments）
-- モデルクラスが`JsonSerializable`を実装
-- コンストラクタでの型定義により、不正なデータの混入を防止
-
-### 4. 依存関係の明確化
-
-- DI（Dependency Injection）を完全に活用
-- サービス層、リポジトリ層の責務が明確
-- テストが容易になる構造
-
-## 次のステップ
-
-1. **Client 管理 API の完成** - 認証トークン発行を含む
-2. **SDP 交換 API の実装** - WebRTC シグナリングの中核機能
-3. **管理者 API の実装** - ログ管理機能
-4. **認証ミドルウェアの移行** - セキュリティ機能の実装
-5. **統合テストの実施** - 全機能の動作確認
-
-## 使用方法
-
-### 依存関係のインストール
-
-```bash
-cd dev/backend
-composer install
-```
-
-### OpenAPI 仕様書の生成
-
-```bash
-composer generate-openapi
-# 生成先: docs/openapi.yaml
-```
-
-### 開発サーバーの起動（今後）
-
-```bash
-# Dockerコンテナ内で実行される予定
-php -S localhost:8080 -t public
-```
-
-## 注意事項
-
-- 現在は一部の機能のみ実装済み
-- 認証機能が未実装のため、実際の運用には使用できません
-- 既存の`signaling-api`と並行して開発中
+E2EはFirebase EmulatorとMySQLを使い、既存Bearerフロー、DPoPの鍵紐づけ、proofの同時再利用拒否、トークン更新、SDP交換を確認します。

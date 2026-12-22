@@ -151,7 +151,7 @@ paths:
                   type: string
               type: object
       responses:
-        '200':
+        '201':
           description: 作成結果
           content:
             application/json:
@@ -179,6 +179,13 @@ paths:
       summary: クライアントアクセストークンを取得
       description: クライアントアクセストークンを取得
       operationId: getClientAccessToken
+      parameters:
+        -
+          name: DPoP
+          in: header
+          description: 'DPoP proof JWT. Include at registration to bind the client; required when using a bound refresh token.'
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -193,6 +200,46 @@ paths:
             application/jose:
               schema:
                 type: string
+        '401':
+          description: エラー
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: クライアントが見つからない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /client_token/rotate:
+    post:
+      tags:
+        - 'Client Management'
+      summary: リフレッシュトークンをローテーションして新しいトークンペアを取得
+      description: リフレッシュトークンをローテーション
+      operationId: rotateClientToken
+      parameters:
+        -
+          name: DPoP
+          in: header
+          description: 'DPoP proof JWT. Include at registration to bind the client; required when using a bound refresh token.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/jose:
+            schema:
+              description: 現在のリフレッシュトークン
+              type: string
+      responses:
+        '200':
+          description: 新しいリフレッシュトークンとアクセストークン
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientTokenPair'
         '401':
           description: エラー
           content:
@@ -236,6 +283,13 @@ paths:
       summary: クライアント情報を登録
       description: クライアント情報を登録
       operationId: registerClientInfo
+      parameters:
+        -
+          name: DPoP
+          in: header
+          description: 'DPoP proof JWT. Include at registration to bind the client; required when using a bound refresh token.'
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -390,6 +444,8 @@ paths:
       security:
         -
           bearerAuth: []
+        -
+          dpopAuth: []
   /answer:
     post:
       tags:
@@ -444,6 +500,8 @@ paths:
       security:
         -
           bearerAuth: []
+        -
+          dpopAuth: []
   '/answer/{sdpId}':
     get:
       tags:
@@ -504,6 +562,8 @@ paths:
       security:
         -
           bearerAuth: []
+        -
+          dpopAuth: []
   '/exchange/{sdpId}':
     delete:
       tags:
@@ -558,6 +618,8 @@ paths:
       security:
         -
           bearerAuth: []
+        -
+          dpopAuth: []
 components:
   schemas:
     ApiInfo:
@@ -655,6 +717,20 @@ components:
           description: クライアントアクセストークン
           type: string
           example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+      type: object
+    ClientTokenPair:
+      title: ClientTokenPair
+      description: リフレッシュトークンローテーション後のトークンペア
+      required:
+        - refresh_token
+        - access_token
+      properties:
+        refresh_token:
+          description: 新しいリフレッシュトークン
+          type: string
+        access_token:
+          description: 新しいアクセストークン
+          type: string
       type: object
     ErrorResponse:
       title: ErrorResponse
@@ -777,6 +853,10 @@ components:
       type: http
       bearerFormat: JWT
       scheme: bearer
+    dpopAuth:
+      type: http
+      description: 'Send Authorization: DPoP <access-token> and a fresh DPoP proof header.'
+      scheme: DPoP
 tags:
   -
     name: Admin

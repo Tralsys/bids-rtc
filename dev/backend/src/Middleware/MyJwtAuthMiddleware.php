@@ -6,20 +6,23 @@ namespace BidsRtc\Backend\Middleware;
 
 use BidsRtc\Backend\Constants;
 use BidsRtc\Backend\RetValueOrError;
+use BidsRtc\Backend\Repository\ClientTableRepository;
 use BidsRtc\Backend\Service\MyJwtUtil;
+use BidsRtc\Backend\Service\Auth\DpopProof;
+use BidsRtc\Backend\Service\Auth\MyJwtClaims;
 use BidsRtc\Backend\Utils;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
-use Psr\Log\LoggerInterface;
 
 class MyJwtAuthMiddleware implements MiddlewareInterface
 {
 	public function __construct(
 		private readonly MyJwtUtil $jwtUtil,
-		private readonly LoggerInterface $logger,
+		private readonly DpopProof $dpop,
+		private readonly ClientTableRepository $clients,
 		private readonly ResponseFactoryInterface $responseFactory,
 	) {
 	}
@@ -28,33 +31,34 @@ class MyJwtAuthMiddleware implements MiddlewareInterface
 		ServerRequestInterface $request,
 		RequestHandlerInterface $handler,
 	): ResponseInterface {
-		// Get Authorization header
 		$authHeader = $request->getHeaderLine('Authorization');
-
-		// Check for Bearer token
-		if (!str_starts_with($authHeader, 'Bearer ')) {
-			$this->logger->debug('Missing or malformed Authorization header');
-			return Utils::withError(
-				$this->responseFactory->createResponse(),
-				401,
-				'Missing or malformed Authorization header',
-			);
+		$unauthorized = Utils::withError($this->responseFactory->createResponse(), 401, 'Invalid authorization')
+			->withHeader('WWW-Authenticate', ['Bearer', 'DPoP algs="RS256"']);
+		if (strlen($authHeader) > 8192 || !preg_match('/\A(Bearer|DPoP) ([A-Za-z0-9_.-]+)\z/i', $authHeader, $matches)) {
+			return $unauthorized;
 		}
-
-		// Extract raw token (everything after "Bearer ")
-		$rawToken = substr($authHeader, 7);
+		$isDpop = strcasecmp($matches[1], 'DPoP') === 0;
+		$rawToken = $matches[2];
 
 		try {
 			$claims = $this->jwtUtil->parseAndValidate($rawToken);
+			if ($claims->keyType !== MyJwtClaims::KEY_TYPE_ACCESS
+				|| $isDpop !== ($claims->dpopThumbprint !== null)
+				|| $isDpop !== $request->hasHeader('DPoP')) {
+				return $unauthorized;
+			}
+			$client = $this->clients->selectOne(Utils::getHashedUserId($claims->uid), $claims->clientId);
+			if ($client === null || !$client->app_id->equals($claims->appId)) {
+				return $unauthorized;
+			}
+			if ($isDpop) {
+				$this->dpop->verify($request, $claims->dpopThumbprint, $rawToken);
+			}
 		} catch (RetValueOrError $e) {
-			$this->logger->debug('JWT validation failed', ['error' => $e->getMessage()]);
-			return $e->getResponseWithJson($this->responseFactory->createResponse());
+			return $e->getCode() === 503
+				? $e->getResponseWithJson($this->responseFactory->createResponse())
+				: $unauthorized;
 		}
-
-		$this->logger->debug('JWT validated', [
-			'uid' => $claims->uid,
-			'keyType' => $claims->keyType,
-		]);
 
 		// Set request attributes from claims
 		$request = $request

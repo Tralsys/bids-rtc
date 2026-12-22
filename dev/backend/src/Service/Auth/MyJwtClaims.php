@@ -20,6 +20,7 @@ final class MyJwtClaims
 		public readonly UuidInterface $clientId,
 		public readonly string $keyType,
 		public readonly \DateTimeImmutable $issuedAt,
+		public readonly ?string $dpopThumbprint = null,
 	) {
 	}
 }

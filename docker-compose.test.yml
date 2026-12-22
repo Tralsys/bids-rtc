@@ -101,6 +101,8 @@ services:
     hostname: e2e-backend
     environment:
       APP_ENV: test
+      SDP_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      DPOP_PUBLIC_BASE_URL: https://signaling.test
       FIREBASE_AUTH_EMULATOR_HOST: test-firebase:9099
       FIREBASE_PROJECT_ID: demo-project
     volumes:
@@ -123,6 +125,7 @@ services:
     working_dir: /app
     environment:
       API_BASE_URL: http://e2e-backend
+      DPOP_PUBLIC_BASE_URL: https://signaling.test
       FIREBASE_EMULATOR_HOST: test-firebase:9099
       FIREBASE_PROJECT_ID: demo-project
     depends_on:

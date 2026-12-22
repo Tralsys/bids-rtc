@@ -20,17 +20,6 @@ use Psr\Http\Message\ServerRequestInterface as Request;
 /** @var ContainerInterface $container */
 $container = $app->getContainer();
 
-// OPTIONSリクエスト対応（CORS） — 認証なし
-$app->options('/{routes:.*}', function (Request $request, Response $response) {
-	$response = $response->withStatus(204);
-	$response = $response->withHeader('Access-Control-Allow-Origin', '*');
-	$response = $response->withHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-	$response = $response->withHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-	$response = $response->withHeader('Access-Control-Allow-Credentials', 'true');
-	$response = $response->withHeader('Access-Control-Max-Age', '3600');
-	return $response;
-});
-
 // API情報取得 — 認証なし
 $app->get('/', function (Request $request, Response $response) use ($container) {
 	$controller = new Controller\ApiInfoController(
@@ -153,15 +142,13 @@ $app->group('/admin', function ($group) use ($container) {
 	});
 
 	// ログファイル内容取得
-	$group->get('/logs/{filename}', function (Request $request, Response $response) use ($container) {
+	$group->get('/logs/{filename}', function (Request $request, Response $response, string $filename) use ($container) {
 		$controller = new Controller\AdminController(
 			logger: $container->get(\Psr\Log\LoggerInterface::class),
 			config: [
 				'admin.logs_dir' => $container->get('admin.logs_dir'),
 			],
 		);
-		// Get filename from route arguments
-		$filename = $request->getAttribute('filename');
 		return $controller->getLogContent($request, $response, ['filename' => $filename]);
 	});
 })->add($container->get(\BidsRtc\Backend\Middleware\AuthMiddleware::class));
